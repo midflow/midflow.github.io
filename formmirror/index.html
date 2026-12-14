@@ -145,7 +145,7 @@
 <div class="wrap">
   <div class="intro">
     <div>
-      <h1>Form<span class="mir">Mirror</span> — demo v2</h1>
+      <h1>Form<span class="mir">Mirror</span> — demo v3</h1>
       <p class="sub">So sánh động tác của bạn với video mẫu: đặt cạnh nhau hoặc chồng mờ (ghost), lặp đúng đoạn rep bằng anchor, đóng băng khung hình để đo góc khớp 2D bằng MediaPipe.</p>
     </div>
     <div class="chips">
@@ -576,11 +576,16 @@
   /* ---------- Watchdog 2000ms (independent setInterval) ---------- */
   var WD_THRESHOLD = 2000, WD_TICK = 250;
   var wd = {
-    a:{lastTime:0,lastAdvance:performance.now(),seekingSince:null,simStuck:false,lastGood:0,pendingTimer:null},
-    b:{lastTime:0,lastAdvance:performance.now(),seekingSince:null,simStuck:false,lastGood:0,pendingTimer:null}
+    a:{lastTime:0,lastAdvance:performance.now(),seekingSince:null,simStuck:false,lastGood:0,pendingTimer:null,recoveryState:"idle",recoveryGen:0,recoverySeekedGen:0},
+    b:{lastTime:0,lastAdvance:performance.now(),seekingSince:null,simStuck:false,lastGood:0,pendingTimer:null,recoveryState:"idle",recoveryGen:0,recoverySeekedGen:0}
   };
   function clearWdPending(){
-    ["a","b"].forEach(function(w){ if(wd[w].pendingTimer){ clearTimeout(wd[w].pendingTimer); wd[w].pendingTimer = null; } });
+    ["a","b"].forEach(function(w){
+      var s = wd[w];
+      s.recoveryGen++; /* hủy xác nhận đang chờ: callback cũ không được log "da khoi phuc" nua */
+      s.recoveryState = "idle";
+      if(s.pendingTimer){ clearInterval(s.pendingTimer); s.pendingTimer = null; }
+    });
   }
   var recoveries = 0;
   function wdLog(msg, cls){
@@ -593,33 +598,83 @@
   }
   ["a","b"].forEach(function(w){
     vids[w].addEventListener("seeking", function(){ if(wd[w].seekingSince==null) wd[w].seekingSince = performance.now(); });
-    vids[w].addEventListener("seeked", function(){ wd[w].seekingSince = null; wd[w].lastAdvance = performance.now(); });
+    vids[w].addEventListener("seeked", function(){
+      wd[w].seekingSince = null; wd[w].lastAdvance = performance.now();
+      if(wd[w].recoveryState === "requested") wd[w].recoverySeekedGen = wd[w].recoveryGen;
+    });
   });
+  var WD_CONFIRM_WINDOW_MS = 2000, WD_CONFIRM_TICK_MS = 100, WD_CONFIRM_MIN_MS = 300;
   function wdRecover(w, reason, startMs, kind){
-    var recoveredMs = performance.now();
-    var elapsedMs = Math.round(recoveredMs - startMs);
-    recoveries++;
-    $("wdRecoveries").textContent = recoveries;
-    $("wdDot").classList.add("bad");
+    var s = wd[w], v = vids[w];
+    var detectedMs = performance.now();
+    var elapsedMs = Math.round(detectedMs - startMs);
     var tag = kind === "sim" ? "[MÔ PHỎNG]" : "[SEEK THẬT]";
+    var target = clampSeek(w, s.lastGood);
+    /* Trạng thái "requested": CHƯA coi là đã khôi phục cho tới khi có bằng chứng thật
+       (seeked đến / seeking=false + readyState>=2 + currentTime gần đích) trong cửa sổ kiểm tra. */
+    var gen = ++s.recoveryGen;
+    s.recoveryState = "requested";
+    s.recoverySeekedGen = 0;
+    if(s.pendingTimer){ clearInterval(s.pendingTimer); s.pendingTimer = null; }
+    $("wdDot").classList.add("bad");
     wdLog("WATCHDOG " + tag + ": video " + w.toUpperCase() + " " + reason
-      + " | startMs=" + Math.round(startMs) + " recoveredMs=" + Math.round(recoveredMs)
-      + " elapsedMs=" + elapsedMs + " (>= " + WD_THRESHOLD + ") → khôi phục về " + fmt(wd[w].lastGood) + "s.", "bad");
-    wd[w].simStuck = false;
-    wd[w].seekingSince = null;
+      + " | startMs=" + Math.round(startMs) + " detectedMs=" + Math.round(detectedMs)
+      + " elapsedMs=" + elapsedMs + " (>= " + WD_THRESHOLD + ") → yêu cầu khôi phục về " + fmt(target)
+      + "s, đang chờ xác nhận seek (tối đa " + WD_CONFIRM_WINDOW_MS + "ms)…", "bad");
+    s.simStuck = false;
+    s.seekingSince = null;
     /* tự pause cả hai + nhắc đồng bộ tay, không tự phát lại lệch nhau */
     playing = false;
     ["a","b"].forEach(function(x){ vids[x].pause(); });
     $("playBtn").textContent = "▶ Phát cả hai";
-    try{ vids[w].currentTime = clampSeek(w, wd[w].lastGood); }catch(e){}
-    wd[w].lastAdvance = performance.now();
-    toast("Watchdog đã khôi phục video " + w.toUpperCase() + " và tạm dừng cả hai — hãy bấm “Đồng bộ: nhảy cả hai về anchor đầu” hoặc tua tay cho khớp rồi Phát lại.");
-    if(wd[w].pendingTimer) clearTimeout(wd[w].pendingTimer);
-    wd[w].pendingTimer = setTimeout(function(){
-      wd[w].pendingTimer = null;
-      $("wdDot").classList.remove("bad");
-      wdLog("Video " + w.toUpperCase() + " đã khôi phục (elapsedMs=" + elapsedMs + "), watchdog tiếp tục theo dõi. Đang tạm dừng cả hai chờ đồng bộ tay.", "ok");
-    }, 600);
+    var seekThrew = false;
+    try{ v.currentTime = target; }catch(e){ seekThrew = true; }
+    s.lastAdvance = performance.now();
+    toast("Watchdog đang yêu cầu khôi phục video " + w.toUpperCase() + " và đã tạm dừng cả hai — đang chờ xác nhận seek; khi xác nhận được hãy đồng bộ tay rồi Phát lại.");
+    var requestedAt = performance.now();
+    function finishRecovery(confirmed, evidence){
+      if(gen !== s.recoveryGen || s.recoveryState !== "requested") return; /* đã bị hủy/thay thế */
+      if(s.pendingTimer){ clearInterval(s.pendingTimer); s.pendingTimer = null; }
+      if(confirmed){
+        s.recoveryState = "confirmed";
+        recoveries++; /* chỉ đếm khi đã xác nhận thật */
+        $("wdRecoveries").textContent = recoveries;
+        $("wdDot").classList.remove("bad");
+        s.lastAdvance = performance.now();
+        wdLog("Video " + w.toUpperCase() + " đã khôi phục " + tag + " (xác nhận: " + evidence
+          + "; elapsedMs=" + elapsedMs + "). Đang tạm dừng cả hai chờ đồng bộ tay, watchdog tiếp tục theo dõi.", "ok");
+        toast("Watchdog đã khôi phục video " + w.toUpperCase() + " (đã xác nhận seek) — hãy đồng bộ tay rồi Phát lại.");
+      } else {
+        s.recoveryState = "failed";
+        /* giữ wdDot "bad"; nếu vẫn seeking thì hẹn watchdog thử lại sau ngưỡng */
+        if(v.seeking) s.seekingSince = performance.now();
+        wdLog("Video " + w.toUpperCase() + " CHƯA xác nhận được khôi phục " + tag + " sau " + WD_CONFIRM_WINDOW_MS
+          + "ms (" + evidence + ") — không coi là đã khôi phục. Đang tạm dừng cả hai; hãy tua tay/đồng bộ lại.", "bad");
+        toast("Watchdog chưa xác nhận được khôi phục video " + w.toUpperCase() + " — hãy tua tay rồi Phát lại.");
+      }
+    }
+    if(seekThrew){ finishRecovery(false, "gán currentTime ném lỗi"); return; }
+    var timer = setInterval(function(){
+      if(gen !== s.recoveryGen || s.recoveryState !== "requested"){
+        clearInterval(timer);
+        if(s.pendingTimer === timer) s.pendingTimer = null;
+        return;
+      }
+      var waited = performance.now() - requestedAt;
+      var nearTarget = Math.abs(v.currentTime - target) <= 0.5;
+      var seekedSeen = s.recoverySeekedGen === gen;
+      if(nearTarget && !v.seeking && v.readyState >= 2 && (seekedSeen || waited >= WD_CONFIRM_MIN_MS)){
+        finishRecovery(true, seekedSeen
+          ? "seeked đến, seeking=false, readyState=" + v.readyState + ", currentTime=" + fmt(v.currentTime) + "s ≈ đích " + fmt(target) + "s"
+          : "seeking=false, readyState=" + v.readyState + ", currentTime=" + fmt(v.currentTime) + "s ≈ đích " + fmt(target) + "s");
+        return;
+      }
+      if(waited >= WD_CONFIRM_WINDOW_MS){
+        finishRecovery(false, "seeking=" + v.seeking + ", readyState=" + v.readyState
+          + ", currentTime=" + fmt(v.currentTime) + "s, đích " + fmt(target) + "s, seeked=" + (seekedSeen ? "có" : "không"));
+      }
+    }, WD_CONFIRM_TICK_MS);
+    s.pendingTimer = timer;
   }
   setInterval(function(){
     var now = performance.now();
@@ -661,6 +716,10 @@
 
   /* ---------- Freeze-Frame MediaPipe ---------- */
   var pose = null, poseBusy = false;
+  var poseInitGen = 0, poseInitState = null; /* {gen,dead,started,settled,promise,work}: serialize init, bỏ kết quả cũ */
+  var poseOwnerState = null; /* attempt đã tạo ra pose hiện tại */
+  var poseInferGen = 0, poseInferChain = Promise.resolve(); /* serialize inference, callback muộn bị bỏ */
+  var freezeCaptureTime = {a:null, b:null}; /* currentTime lúc chụp frame để đo, đối chiếu trước khi vẽ */
   var ANGLES = [
     ["Khuỷu tay trái", 11,13,15], ["Khuỷu tay phải", 12,14,16],
     ["Vai trái", 13,11,23], ["Vai phải", 14,12,24],
@@ -674,10 +733,20 @@
     var c = Math.min(1, Math.max(-1, (v1.x*v2.x+v1.y*v2.y)/d));
     return Math.acos(c)*180/Math.PI;
   }
-  function drawFreeze(which, landmarks){
+  function clearFreeze(which){
+    var cv = $(which==="a"?"freezeA":"freezeB");
+    var ctx = cv.getContext("2d");
+    ctx.fillStyle = "#0a0d11"; ctx.fillRect(0,0,cv.width,cv.height);
+  }
+  function frameReadyForFreeze(which, gen){
+    var v = vids[which];
+    return (gen == null || gen === freezeGen) && !v.seeking && v.readyState >= 2 && !!v.videoWidth;
+  }
+  function drawFreeze(which, landmarks, gen){
     var v = vids[which], cv = $(which==="a"?"freezeA":"freezeB");
     var ctx = cv.getContext("2d");
     ctx.fillStyle = "#0a0d11"; ctx.fillRect(0,0,cv.width,cv.height);
+    if(!frameReadyForFreeze(which, gen)) return; /* đang seek/chưa sẵn sàng/gen cũ: không drawImage frame cũ/đen */
     if(v.videoWidth){
       var s = Math.min(cv.width/v.videoWidth, cv.height/v.videoHeight);
       var w = v.videoWidth*s, h = v.videoHeight*s;
@@ -715,47 +784,182 @@
       document.head.appendChild(s);
     });
   }
-  function ensurePose(){
-    if(pose) return Promise.resolve(pose);
-    var work = loadPoseScript().then(function(){
+  function makeErr(msg, code){ var e = new Error(msg); e.code = code; return e; }
+  function discardPoseInstance(p){
+    if(!p) return;
+    if(pose === p){
+      /* attempt tạo ra instance này phải chết theo, kẻo ensurePose trả lại promise cũ (instance đã đóng) */
+      if(poseInitState && poseInitState === poseOwnerState) poseInitState.dead = true;
+      pose = null; poseOwnerState = null;
+    }
+    try{
+      if(typeof p.close === "function"){ var r = p.close(); if(r && r.catch) r.catch(function(){}); }
+    }catch(e){}
+  }
+  function resetPoseForRetry(){
+    poseInitGen++; poseInferGen++;
+    if(poseInitState) poseInitState.dead = true; /* init đang chạy xong muộn sẽ bị bỏ, không ghi đè */
+    discardPoseInstance(pose);
+    pose = null;
+  }
+  function runPoseInitAttempt(state){
+    state.started = true;
+    var instance = null;
+    var underlying = loadPoseScript().then(function(){
       var p = new window.Pose({ locateFile: function(f){
         return "https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/"+f;
       }});
+      instance = p;
       p.setOptions({ modelComplexity:1, smoothLandmarks:false, minDetectionConfidence:0.5, minTrackingConfidence:0.5 });
-      return p.initialize().then(function(){ pose = p; return p; });
+      return p.initialize();
+    }).then(function(){
+      if(state.dead || state.gen !== poseInitGen){
+        discardPoseInstance(instance); /* kết quả muộn của generation cũ: bỏ, không ghi đè instance mới */
+        throw makeErr("Khởi tạo AI của lượt cũ đã bị thay thế.", "POSE_INIT_STALE");
+      }
+      pose = instance;
+      poseOwnerState = state;
+      return instance;
+    }, function(err){
+      state.dead = true;
+      discardPoseInstance(instance);
+      throw err;
     });
-    var timeout = new Promise(function(_, reject){
-      setTimeout(function(){ reject(new Error("Quá " + (POSE_TIMEOUT_MS/1000) + "s chưa khởi tạo được AI MediaPipe.")); }, POSE_TIMEOUT_MS);
+    underlying.catch(function(){}); /* tránh unhandled rejection khi người gọi đã timeout */
+    var caller = new Promise(function(resolve, reject){
+      var timer = setTimeout(function(){
+        state.dead = true;
+        if(state.gen === poseInitGen) poseInitGen++; /* vô hiệu hóa generation này */
+        discardPoseInstance(instance); /* instance timeout bị loại bỏ trước khi retry */
+        reject(makeErr("Quá " + (POSE_TIMEOUT_MS/1000) + "s chưa khởi tạo được AI MediaPipe.", "POSE_INIT_TIMEOUT"));
+      }, POSE_TIMEOUT_MS);
+      underlying.then(function(p){ clearTimeout(timer); resolve(p); },
+                      function(err){ clearTimeout(timer); reject(err); });
     });
-    return Promise.race([work, timeout]);
+    return { caller: caller, underlying: underlying };
   }
-  function waitSeeked(w){
+  function ensurePose(){
+    if(pose) return Promise.resolve(pose);
+    if(poseInitState && !poseInitState.dead) return poseInitState.promise; /* join init đang chạy, không init chồng */
+    var prevWork = poseInitState ? poseInitState.work : Promise.resolve();
+    var state = { gen: ++poseInitGen, dead:false, started:false, settled:false, promise:null, work:null };
+    poseInitState = state;
+    var resolveCaller, rejectCaller, settleWork;
+    state.promise = new Promise(function(res, rej){ resolveCaller = res; rejectCaller = rej; });
+    state.work = new Promise(function(res){ settleWork = res; });
+    /* Attempt mới chỉ bắt đầu sau khi work cũ settle hẳn (kể cả khi attempt cũ đã timeout với người gọi),
+       nên không bao giờ có 2 lần init chạy chồng nhau. */
+    prevWork.then(function(){
+      if(state.dead || state.gen !== poseInitGen){
+        state.settled = true;
+        rejectCaller(makeErr("Khởi tạo AI của lượt cũ đã bị thay thế.", "POSE_INIT_STALE"));
+        settleWork();
+        return;
+      }
+      var attempt = runPoseInitAttempt(state);
+      attempt.underlying.then(settleWork, settleWork);
+      attempt.caller.then(function(p){ state.settled = true; resolveCaller(p); },
+                          function(err){ state.settled = true; rejectCaller(err); });
+    });
+    /* Nếu attempt cũ treo mãi không settle, người gọi retry không bị treo vô hạn:
+       quá hạn mà attempt này chưa được bắt đầu thì báo lỗi và đánh dấu dead. */
+    setTimeout(function(){
+      if(!state.started && !state.settled){
+        state.dead = true;
+        if(state.gen === poseInitGen) poseInitGen++;
+        state.settled = true;
+        rejectCaller(makeErr("Quá " + (POSE_TIMEOUT_MS/1000) + "s chưa khởi tạo được AI MediaPipe (lượt khởi tạo trước chưa kết thúc).", "POSE_INIT_TIMEOUT"));
+      }
+    }, POSE_TIMEOUT_MS);
+    return state.promise;
+  }
+  var SEEK_TIMEOUT_MS = 3000;
+  function waitSeeked(w, gen){
     var v = vids[w];
-    if(!v.seeking && v.readyState >= 2) return Promise.resolve();
-    return new Promise(function(resolve){
-      var done = false;
-      function fin(){ if(!done){ done = true; v.removeEventListener("seeked", fin); resolve(); } }
-      v.addEventListener("seeked", fin);
-      setTimeout(fin, 3000);
+    function ready(){ return !v.seeking && v.readyState >= 2; }
+    if(gen != null && gen !== freezeGen) return Promise.reject(makeErr("__stale__", "STALE"));
+    if(ready()) return Promise.resolve(true);
+    return new Promise(function(resolve, reject){
+      var settled = false;
+      var timer = setTimeout(function(){ finish(false); }, SEEK_TIMEOUT_MS);
+      function cleanup(){
+        clearTimeout(timer);
+        v.removeEventListener("seeked", onEvent);
+        v.removeEventListener("canplay", onEvent);
+        v.removeEventListener("error", onError);
+      }
+      function finish(ok, err){
+        if(settled) return;
+        settled = true;
+        cleanup(); /* dọn listener/timer ở mọi nhánh */
+        if(ok) resolve(true);
+        else reject(err || makeErr("Video " + w.toUpperCase() + " chưa seek xong sau " + (SEEK_TIMEOUT_MS/1000)
+          + "s (seeking=" + v.seeking + ", readyState=" + v.readyState + ") — không đo frame cũ/đen.", "SEEK_TIMEOUT"));
+      }
+      function onEvent(){
+        if(settled) return; /* seeked đến muộn sau timeout: listener đã gỡ, không kích hoạt đo */
+        if(gen != null && gen !== freezeGen){ finish(false, makeErr("__stale__", "STALE")); return; }
+        if(ready()) finish(true); /* chưa ready thì chờ tiếp tới timeout, không đo frame cũ */
+      }
+      function onError(){
+        finish(false, makeErr("Video " + w.toUpperCase() + " lỗi khi seek — không đo được.", "SEEK_ERROR"));
+      }
+      v.addEventListener("seeked", onEvent);
+      v.addEventListener("canplay", onEvent);
+      v.addEventListener("error", onError);
     });
   }
-  function runPoseOn(which){
-    return new Promise(function(resolve){
+  var POSE_INFER_TIMEOUT_MS = 15000;
+  function runPoseOn(which, gen){
+    var task = poseInferChain.then(function(){ return runPoseOnce(which, gen); });
+    poseInferChain = task.then(function(){}, function(){}); /* serialize: không 2 inference chồng nhau */
+    return task;
+  }
+  function runPoseOnce(which, gen){
+    return ensurePose().then(function(instance){
+      if(gen != null && gen !== freezeGen) throw makeErr("__stale__", "STALE");
+      if(!frameReadyForFreeze(which, gen)){
+        throw makeErr("Video " + which.toUpperCase() + " chưa seek xong/chưa sẵn sàng (seeking=" + vids[which].seeking
+          + ", readyState=" + vids[which].readyState + ") — không đo frame cũ.", "SEEK_NOT_READY");
+      }
       var v = vids[which];
+      freezeCaptureTime[which] = v.currentTime;
       var off = document.createElement("canvas");
       off.width = v.videoWidth || 640; off.height = v.videoHeight || 360;
       off.getContext("2d").drawImage(v, 0, 0, off.width, off.height);
-      var done = false;
-      pose.onResults(function(res){
-        if(done) return; done = true;
-        resolve(res && res.poseLandmarks ? res.poseLandmarks : null);
+      var myGen = ++poseInferGen;
+      return new Promise(function(resolve){
+        var settled = false;
+        var timer = setTimeout(function(){
+          if(settled) return;
+          settled = true;
+          if(myGen === poseInferGen) poseInferGen++; /* callback muộn của generation này bị bỏ qua */
+          discardPoseInstance(instance); /* instance timeout bị loại bỏ, lần sau init lại */
+          resolve(null);
+        }, POSE_INFER_TIMEOUT_MS);
+        function finish(lm){
+          if(settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(lm);
+        }
+        instance.onResults(function(res){
+          if(settled || myGen !== poseInferGen || instance !== pose) return; /* callback muộn/nhầm instance: bỏ */
+          finish(res && res.poseLandmarks ? res.poseLandmarks : null);
+        });
+        var sent;
+        try{ sent = instance.send({ image: off }); }
+        catch(e){ discardPoseInstance(instance); finish(null); return; }
+        if(sent && sent.catch) sent.catch(function(){
+          if(settled || myGen !== poseInferGen) return;
+          discardPoseInstance(instance); /* instance lỗi bị loại bỏ trước retry */
+          finish(null);
+        });
       });
-      pose.send({ image: off }).catch(function(){ if(!done){ done=true; resolve(null); } });
-      setTimeout(function(){ if(!done){ done=true; resolve(null); } }, 15000);
     });
   }
   $("retryAiBtn").onclick = function(){
-    pose = null; window.__poseScriptError = false;
+    resetPoseForRetry(); window.__poseScriptError = false;
     $("retryAiBtn").style.display = "none";
     var st2 = $("freezeStatus"); st2.className = "statusline"; st2.textContent = "Đang thử tải lại AI MediaPipe (tối đa " + (POSE_TIMEOUT_MS/1000) + "s)…";
     ensurePose().then(function(){
@@ -775,26 +979,39 @@
     var st = $("freezeStatus");
     st.className = "statusline";
     st.textContent = "Đang tải model MediaPipe (lần đầu) và đo khung đóng băng…";
-    drawFreeze("a", null); drawFreeze("b", null);
-    /* chỉ đo trên frame đã seek xong */
-    Promise.all([waitSeeked("a"), waitSeeked("b")]).then(function(){
-      if(gen !== freezeGen) throw new Error("__stale__");
+    clearFreeze("a"); clearFreeze("b"); /* chưa vẽ frame nào cho tới khi seek xong thật */
+    freezeCaptureTime = {a:null, b:null};
+    /* chỉ đo trên frame đã seek xong; waitSeeked timeout thì reject, không đo frame cũ/đen */
+    Promise.all([waitSeeked("a", gen), waitSeeked("b", gen)]).then(function(){
+      if(gen !== freezeGen) throw makeErr("__stale__", "STALE");
       return ensurePose();
     }).then(function(){
-      return runPoseOn("a").then(function(lmA){
-        return runPoseOn("b").then(function(lmB){ return [lmA, lmB]; });
+      return runPoseOn("a", gen).then(function(lmA){
+        return runPoseOn("b", gen).then(function(lmB){ return [lmA, lmB]; });
       });
     }).then(function(pair){
       if(gen !== freezeGen){ st.textContent = "Đã đổi clip/tua trong lúc đo — bỏ kết quả cũ, hãy đóng băng lại."; return; }
       var lmA = pair[0], lmB = pair[1];
-      drawFreeze("a", lmA); drawFreeze("b", lmB);
+      /* kiểm lại seeking/readyState + vị trí frame trước khi vẽ: frame đã đổi thì không vẽ/đo tiếp */
+      var frameMoved = ["a","b"].some(function(w){
+        return !frameReadyForFreeze(w, gen)
+          || (freezeCaptureTime[w] != null && Math.abs(vids[w].currentTime - freezeCaptureTime[w]) > 0.05);
+      });
+      if(frameMoved){
+        clearFreeze("a"); clearFreeze("b");
+        st.className = "statusline err";
+        st.textContent = "Không đủ dữ liệu / không đo được: frame đã thay đổi hoặc chưa seek xong trong lúc đo — hãy đóng băng lại.";
+        $("angleTable").innerHTML = "";
+        return;
+      }
+      drawFreeze("a", lmA, gen); drawFreeze("b", lmB, gen);
       if(!lmA && !lmB){
         st.className = "statusline err";
         st.textContent = "Không đủ dữ liệu: không nhận diện được tư thế ở cả hai khung (thiếu người/khớp bị che). Thử khung hình thấy rõ toàn thân hơn.";
         $("angleTable").innerHTML = "";
         return;
       }
-      st.textContent = "Đã đo tại A "+fmt(vids.a.currentTime)+"s · B "+fmt(vids.b.currentTime)+"s."
+      st.textContent = "Đã đo tại A "+fmt(freezeCaptureTime.a)+"s · B "+fmt(freezeCaptureTime.b)+"s."
         + (!lmA ? " (A: không nhận diện được)" : "") + (!lmB ? " (B: không nhận diện được)" : "");
       var rows = ANGLES.map(function(spec){
         function val(lm){
@@ -820,8 +1037,16 @@
         + rows + '</tbody></table>'
         + '<p class="hint" style="margin-top:8px">“không đủ dữ liệu” = thiếu người, khớp bị che hoặc độ tin cậy thấp — không hiển thị góc giả. Kết quả 2D không phải đánh giá an toàn/chẩn đoán.</p>';
     }).catch(function(err){
-      if(err && err.message === "__stale__"){ st.textContent = "Đã đổi clip/tua trong lúc đo — bỏ kết quả cũ, hãy đóng băng lại."; return; }
+      if((err && (err.code === "STALE" || err.message === "__stale__")) || gen !== freezeGen){
+        st.textContent = "Đã đổi clip/tua trong lúc đo — bỏ kết quả cũ, hãy đóng băng lại."; return;
+      }
       st.className = "statusline err";
+      if(err && (err.code === "SEEK_TIMEOUT" || err.code === "SEEK_ERROR" || err.code === "SEEK_NOT_READY")){
+        clearFreeze("a"); clearFreeze("b");
+        $("angleTable").innerHTML = "";
+        st.textContent = "Không đủ dữ liệu / không đo được: " + err.message + " Hãy chờ video seek xong rồi đóng băng lại.";
+        return;
+      }
       st.textContent = "Chưa tải được AI: "+(err && err.message ? err.message : err)+" Side-by-Side / Ghost Overlay / Anchor Loop vẫn dùng bình thường — bấm “Thử lại tải AI” khi mạng ổn.";
       $("retryAiBtn").style.display = "";
     }).then(function(){ poseBusy = false; $("freezeBtn").disabled = false; });

@@ -178,7 +178,24 @@
       }
       .card {
         background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
-        padding: 20px; width: 100%; max-width: 440px; max-height: 88vh; overflow-y: auto;
+        padding: 20px; width: 100%; max-width: 440px; max-height: 88vh; max-height: calc(100dvh - 32px); overflow-y: auto;
+      }
+      /* Archive/Pro modal: close buttons stay visible on small viewports —
+         one sticky at the top, the main one sticky at the bottom of the
+         scrolling card, so neither needs scrolling to reach. */
+      #overlay-archive .card { position: relative; }
+      .archive-close-top {
+        position: sticky; top: 0; float: right; z-index: 2;
+        background: var(--panel); color: var(--text); border: 1px solid var(--line);
+        border-radius: 10px; width: 42px; height: 42px; font-size: 17px; cursor: pointer; padding: 0;
+      }
+      #btn-archive-close {
+        position: sticky; bottom: 0; z-index: 2;
+        box-shadow: 0 -8px 16px rgba(2, 6, 23, .55);
+      }
+      .demo-pause-note {
+        color: var(--warn); font-size: 12.5px; font-weight: 700; line-height: 1.55;
+        border: 1px dashed var(--warn); border-radius: 10px; padding: 8px 10px; margin: 10px 0 0;
       }
       .card h2 { margin: 0 0 4px; font-size: 22px; }
       .card .sub { color: var(--muted); margin: 0 0 14px; font-size: 14px; line-height: 1.55; }
@@ -262,9 +279,9 @@
   <body>
     <div class="layout qa-closed" id="layout">
       <!-- ===================== GAME ===================== -->
-      <main class="game-col" aria-label="GridGambit Daily — bản demo v1.6">
+      <main class="game-col" aria-label="GridGambit Daily — bản demo v3/final (Plan v1.6)">
         <div class="topbar">
-          <span class="demo-badge">DEMO v1.6</span>
+          <span class="demo-badge">DEMO v3/final</span>
           <div class="top-actions">
             <span id="streak-badge" class="streak-badge hidden" title="Chuỗi thắng theo ngày UTC">🔥 0</span>
             <button id="btn-archive" class="icon-btn" type="button" aria-label="Lịch sử các ngày (Archive)">📅</button>
@@ -353,7 +370,7 @@
         </section>
 
         <section class="panel" aria-labelledby="notes-title">
-          <h2 id="notes-title">Phạm vi demo v1.6</h2>
+          <h2 id="notes-title">Phạm vi demo v3/final (Plan v1.6)</h2>
           <ul class="notes">
             <li><b>Baseline giữ nguyên:</b> luật step/dash, Patroller tham lam, mapping ngày UTC → tier/Par
               (T2–T3: Par 3, T4–T6: Par 4, T7–CN: Par 5) và pack <b>1.050 màn</b> seed <b>gridgambit-v1</b>
@@ -395,6 +412,7 @@
 
     <div id="overlay-archive" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Lịch sử các ngày">
       <div class="card">
+        <button id="btn-archive-close-top" class="archive-close-top" type="button" aria-label="Đóng Archive">✕</button>
         <h2>📅 Archive</h2>
         <p class="sub">Màn mỗi ngày — cùng một màn cho mọi người chơi trên toàn cầu (ngày UTC). Bấm một ngày để chơi màn của ngày đó.</p>
         <ul id="archive-list" class="archive-list"></ul>
@@ -404,7 +422,8 @@
             <p class="pro-title">🔒 Mở khóa toàn bộ Archive — Pro $2.99 [Demo mô phỏng — chưa mở bán]</p>
             <p class="pro-sub">Chơi lại bất kỳ ngày nào từ 02/12/2026 — $2.99, trả một lần, dùng mãi mãi.
               <b>[Demo mô phỏng — chưa mở bán]</b>: nút mua không gọi thanh toán thật; hãy thử luồng mở khóa bằng key giả bên dưới.
-              Đóng/hủy modal này không mất ván đang chơi (đồng hồ tạm dừng khi modal mở).
+              Đóng/hủy modal này không mất ván đang chơi.</p>
+            <p class="pro-sub">
               Key sai hoặc hết 3 lượt sẽ giữ nguyên Archive miễn phí 7 ngày.</p>
             <button id="btn-buy-pro" class="primary-btn" type="button">Mua Pro $2.99</button>
             <button id="btn-enter-pro-code" class="secondary-btn" type="button">Đã mua? Nhập License Key</button>
@@ -425,6 +444,7 @@
               autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Ô nhập License Key" />
             <button id="btn-apply-pro-code" class="primary-btn" type="button">Mở khóa</button>
           </div>
+          <p class="demo-pause-note">[Demo: đồng hồ tạm dừng khi mở hộp này — điểm ván này là điểm demo, không phải thành tích thi đấu công bằng.]</p>
           <div class="demo-keys">
             <p><b>Key giả cho review</b> — bấm “Điền” rồi bấm Mở khóa:</p>
             <div class="key-row">
@@ -469,7 +489,7 @@
     <script>
     'use strict';
     /* =====================================================================
-       GridGambit Demo v1.6 — single-file port of the baseline game logic
+       GridGambit Demo v3/final — single-file port of the baseline game logic
        (midflow/gridgambit: solver.ts / daily.ts / rules.ts / record.ts /
        input.ts, Rounds 1-3) + v1.6 additions from Plan v1.6 FINAL
        (streak, Archive Pro) with Pro simulated by fake keys.
@@ -822,42 +842,152 @@
         storageNoteEl.textContent = '⚠ Không lưu được dữ liệu demo (' + (storageError || 'localStorage không khả dụng')
           + ') — vẫn chơi bình thường, kỷ lục/streak/Pro sẽ mất khi tải lại trang.';
         storageNoteEl.classList.add('warn');
+      } else if (dataWarning) {
+        storageNoteEl.textContent = '⚠ ' + dataWarning + '. Dữ liệu hợp lệ vẫn được giữ (prefix ' + STORAGE_PREFIX + '*).';
+        storageNoteEl.classList.add('warn');
       } else {
         storageNoteEl.textContent = 'Dữ liệu demo lưu tại trình duyệt này (prefix ' + STORAGE_PREFIX + '*).';
         storageNoteEl.classList.remove('warn');
       }
     }
-    function savePersisted() {
+    /* ---- strict schema validation for persisted results (v3/final) ----
+       A record is kept only if the dayKey is a real calendar date
+       (Date round-trip), moves is an integer within that day's Par,
+       seconds is finite within [0,60], stars is an integer 0-3 and
+       basically consistent (a win takes exactly Par moves — Par is the
+       solver optimum — and 1-3 stars matching the time band, allowing
+       the 1-star slack from flooring seconds at the 20s/40s edges;
+       a loss carries no stars and a known reason). Anything else is
+       dropped with a visible warning instead of feeding the streak. */
+    var dataWarning = '';
+    function isRealDayKey(key) {
+      if (typeof key !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+      var y = +key.slice(0, 4), m = +key.slice(5, 7), d = +key.slice(8, 10);
+      var dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+    }
+    function validateResult(key, v) {
+      if (!isRealDayKey(key) || !v || typeof v !== 'object' || Array.isArray(v)) return null;
+      if (typeof v.won !== 'boolean') return null;
+      var parDay = tierForDate(new Date(key + 'T12:00:00Z'));
+      if (!Number.isInteger(v.moves) || v.moves < 0 || v.moves > parDay) return null;
+      if (typeof v.seconds !== 'number' || !isFinite(v.seconds)
+        || v.seconds < 0 || v.seconds > TIME_LIMIT_S) return null;
+      var stars = v.stars === undefined ? undefined : v.stars;
+      if (stars !== undefined && (!Number.isInteger(stars) || stars < 0 || stars > 3)) return null;
+      if (v.won) {
+        if (v.moves !== parDay) return null; // Par = solver optimum: no shorter win exists
+        if (stars === undefined || stars < 1) return null;
+        if (Math.abs(stars - starsForSeconds(v.seconds)) > 1) return null;
+        if (v.reason !== undefined) return null;
+        return { won: true, moves: v.moves, seconds: v.seconds, stars: stars };
+      }
+      if (stars !== undefined && stars !== 0) return null;
+      if (v.reason !== undefined
+        && v.reason !== 'caught' && v.reason !== 'moves' && v.reason !== 'timeout') return null;
+      if (v.reason === 'moves' && v.moves !== parDay) return null;
+      if (v.reason === 'timeout' && v.seconds !== TIME_LIMIT_S) return null;
+      var clean = { won: false, moves: v.moves, seconds: v.seconds };
+      if (v.reason !== undefined) clean.reason = v.reason;
+      return clean;
+    }
+    function parsePersistedResults(raw) {
+      var out = { map: new Map(), dropped: 0, corrupt: false };
+      if (!raw) return out;
+      var obj;
+      try { obj = JSON.parse(raw); } catch (e) { out.corrupt = true; return out; }
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) { out.corrupt = true; return out; }
+      Object.keys(obj).forEach(function (k) {
+        var clean = validateResult(k, obj[k]);
+        if (clean) out.map.set(k, clean); else out.dropped++;
+      });
+      return out;
+    }
+    function noteDroppedRecords(parsed, where) {
+      if (!parsed.corrupt && parsed.dropped === 0) return;
+      dataWarning = parsed.corrupt
+        ? 'dữ liệu kết quả đã lưu bị hỏng (không đọc được), đã bỏ qua'
+        : 'đã bỏ ' + parsed.dropped + ' bản ghi kết quả sai định dạng khi ' + where
+          + ' — streak chỉ tính từ bản ghi hợp lệ';
+      if (window.console && console.warn) console.warn('[GridGambit demo] ' + dataWarning);
+    }
+    /* ---- cross-tab merge (v3/final) ----
+       Two tabs share one localStorage. Saving must never overwrite the
+       other tab's newer state with this tab's stale memory: re-read the
+       latest stored state and merge — per dayKey keep the mergeResult
+       winner, pro/seen_tutorial are OR of both sides. A 'storage'
+       event likewise syncs this tab when another tab writes. */
+    function mergeTwoResults(a, b) {
+      if (!a) return b || null;
+      if (!b) return a;
+      return mergeResult(a, b) || a; // win beats loss; better win wins; else keep first
+    }
+    function mergePersistedStates(stored, local) {
+      var merged = new Map();
+      stored.results.forEach(function (v, k) { merged.set(k, v); });
+      local.results.forEach(function (v, k) {
+        var clean = validateResult(k, v);
+        if (clean) merged.set(k, mergeTwoResults(merged.get(k) || null, clean));
+      });
+      return {
+        results: merged,
+        pro: !!(stored.pro || local.pro),
+        seenTutorial: !!(stored.seenTutorial || local.seenTutorial)
+      };
+    }
+    function readStoredState() {
+      var parsed = parsePersistedResults(storageGet('results'));
+      noteDroppedRecords(parsed, 'đọc dữ liệu đã lưu');
+      return {
+        results: parsed.map,
+        pro: storageGet('pro') === '1',
+        seenTutorial: storageGet('seen_tutorial') === '1'
+      };
+    }
+    function savePersisted(options) {
+      var forcePro = !!(options && options.forcePro); // intentional deactivate in this tab
+      var merged = mergePersistedStates(readStoredState(), {
+        results: results, pro: proUnlocked, seenTutorial: seenTutorial
+      });
+      results = merged.results;
+      proUnlocked = forcePro ? proUnlocked : merged.pro;
+      seenTutorial = merged.seenTutorial;
       var obj = {};
       results.forEach(function (v, k) { obj[k] = v; });
       var ok1 = storageSet('results', JSON.stringify(obj));
       var ok2 = storageSet('pro', proUnlocked ? '1' : '0');
       var ok3 = storageSet('seen_tutorial', seenTutorial ? '1' : '0');
-      if (ok1 && ok2 && ok3 && storageOk) { /* all good */ }
       renderStorageNote();
       return ok1 && ok2 && ok3;
     }
     function loadPersisted() {
       probeStorage();
-      var raw = storageGet('results');
-      if (raw) {
-        try {
-          var obj = JSON.parse(raw);
-          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('bad shape');
-          Object.keys(obj).forEach(function (k) {
-            var v = obj[k];
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v.won !== 'boolean') return;
-            results.set(k, { won: v.won, moves: +v.moves || 0, seconds: +v.seconds || 0,
-              stars: +v.stars || undefined, reason: typeof v.reason === 'string' ? v.reason : undefined });
-          });
-        } catch (e) {
-          results.clear();
-          storageOk = false; storageError = 'dữ liệu demo đã lưu bị hỏng, đã bỏ qua';
-        }
-      }
-      proUnlocked = storageGet('pro') === '1';
-      seenTutorial = storageGet('seen_tutorial') === '1';
+      var stored = readStoredState();
+      results = stored.results;
+      proUnlocked = stored.pro;
+      seenTutorial = stored.seenTutorial;
+      if (dataWarning) savePersisted(); // persist the cleaned state, fakes gone from storage too
       renderStorageNote();
+      if (dataWarning) showToast('⚠ ' + dataWarning + '.');
+    }
+    function syncFromStorageEvent(e) {
+      if (e && e.key !== null && e.key.indexOf(STORAGE_PREFIX) !== 0) return;
+      var stored = readStoredState();
+      var merged = mergePersistedStates(stored, {
+        results: results, pro: proUnlocked, seenTutorial: seenTutorial
+      });
+      results = merged.results;
+      /* A pro='0' write can only come from an intentional deactivate/reset
+         in the other tab (save-merge OR prevents stale tabs writing 0),
+         so adopt it; any other write keeps pro as OR. */
+      proUnlocked = (e && (e.key === STORAGE_PREFIX + 'pro' || e.key === null))
+        ? stored.pro : merged.pro;
+      seenTutorial = merged.seenTutorial;
+      renderProCard();
+      refreshPlayedNote();
+      updateStreakBadge();
+      renderStorageNote();
+      if (!overlayArchive.classList.contains('hidden')) openArchive();
     }
     function resetDemoData() {
       // One tap, only the demo namespace — never localStorage.clear().
@@ -873,6 +1003,7 @@
       results.clear();
       proUnlocked = false;
       seenTutorial = false;
+      dataWarning = '';
       var input = $('pro-code-input'); if (input) input.value = '';
       renderProCard();
       refreshPlayedNote();
@@ -1282,7 +1413,8 @@
         var saved = loadResult(key);
         right.textContent = saved
           ? (saved.won ? '✅ Đã giải • ' + saved.moves + '/' + parDay + (saved.stars ? ' • ' + saved.stars + '★' : '') : 'Chưa qua • Par ' + parDay)
-          : (proUnlocked || archiveDays(today, false).some(function (x) { return utcDayKey(x) === key; })
+          : proUnlocked ? 'Pro • Par ' + parDay
+          : (archiveDays(today, false).some(function (x) { return utcDayKey(x) === key; })
               ? 'Miễn phí • Par ' + parDay : '🔒 Pro • Par ' + parDay);
         li.appendChild(left);
         li.appendChild(right);
@@ -1466,6 +1598,27 @@
         STORAGE_PREFIX === 'gridgambit_demo_v16_');
       add('Sao theo thời gian thực: 20,0s→3★, 20,1s→2★, 40,1s→1★',
         starsForSeconds(20) === 3 && starsForSeconds(20.1) === 2 && starsForSeconds(40.1) === 1);
+      /* Cross-tab merge: tab A wins day X + opens Pro; stale tab B wins
+         day Y — merged state must keep X, Y and Pro; a same-day loss
+         must not overwrite the win. (2026-12-07 = Mon/Par 3, 2026-12-09 = Wed/Par 4) */
+      var tabA = { results: new Map([['2026-12-07', { won: true, moves: 3, seconds: 15, stars: 3 }]]),
+        pro: true, seenTutorial: true };
+      var tabB = { results: new Map([
+          ['2026-12-09', { won: true, moves: 4, seconds: 30, stars: 2 }],
+          ['2026-12-07', { won: false, moves: 3, seconds: 10, reason: 'moves' }]]),
+        pro: false, seenTutorial: false };
+      var mergedTabs = mergePersistedStates(tabA, tabB);
+      add('Hai tab: merge giữ thắng của cả hai tab + Pro (OR), thua cùng ngày không ghi đè thắng',
+        mergedTabs.results.get('2026-12-07').won === true
+          && mergedTabs.results.get('2026-12-09').won === true
+          && mergedTabs.pro === true && mergedTabs.seenTutorial === true);
+      add('Validate bản ghi lưu: ngày không tồn tại/âm/Infinity/sao sai bị bỏ, bản ghi hợp lệ cũ giữ nguyên',
+        validateResult('2026-02-30', { won: true, moves: 3, seconds: 10, stars: 3 }) === null
+          && validateResult('2026-12-07', { won: true, moves: -1, seconds: 10, stars: 3 }) === null
+          && validateResult('2026-12-07', { won: true, moves: 3, seconds: Infinity, stars: 3 }) === null
+          && validateResult('2026-12-07', { won: true, moves: 3, seconds: 59, stars: 3 }) === null
+          && validateResult('2026-12-07', { won: true, moves: 3, seconds: 20, stars: 2 }) !== null
+          && validateResult('2026-12-07', { won: false, moves: 3, seconds: 10, reason: 'moves' }) !== null);
 
       var passed = checks.filter(function (c) { return c.pass; }).length;
       var qaBtn = $('btn-qa-toggle');
@@ -1564,6 +1717,8 @@
       $('btn-open-archive-2').addEventListener('click', openArchive);
       $('btn-open-pro').addEventListener('click', openArchive);
       $('btn-archive-close').addEventListener('click', closeArchive);
+      $('btn-archive-close-top').addEventListener('click', closeArchive);
+      window.addEventListener('storage', syncFromStorageEvent);
       $('btn-today').addEventListener('click', function () { loadDay(new Date()); });
       $('btn-replay').addEventListener('click', resetGame);
       $('btn-replay-main').addEventListener('click', function () { resetGame(); showToast('Đã chơi lại màn ' + dayKey + ' — Par ' + par + ' nước, 60 giây.'); });
@@ -1602,7 +1757,7 @@
       });
       $('btn-deactivate-confirm').addEventListener('click', function () {
         proUnlocked = false;
-        savePersisted();
+        savePersisted({ forcePro: true }); // intentional: OR-merge must not resurrect Pro here
         $('pro-code-input').value = '';
         showToast('Đã hủy kích hoạt trên thiết bị này — key vẫn dùng được ở máy khác. (Mô phỏng)');
         openArchive(); // re-render: back to 7 free days + locked card

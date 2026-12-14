@@ -110,13 +110,32 @@
         outline: 3px solid var(--accent); outline-offset: 2px;
       }
       .tile.can-step::after {
-        content: ""; position: absolute; width: 13px; height: 13px; border-radius: 50%;
-        background: rgba(56, 189, 248, .9); pointer-events: none;
+        content: "●"; position: absolute; right: 3px; bottom: 1px; font-size: 13px;
+        color: var(--accent); pointer-events: none; text-shadow: 0 1px 2px #000;
       }
       .tile.can-dash::after {
-        content: ""; position: absolute; inset: 5px; border: 2px dashed rgba(56, 189, 248, .9);
-        border-radius: 9px; pointer-events: none;
+        content: "»"; position: absolute; inset: 5px; border: 2px dashed rgba(56, 189, 248, .9);
+        border-radius: 9px; pointer-events: none; display: grid; place-items: end end;
+        font-size: 15px; font-weight: 900; color: var(--accent); padding-right: 3px;
       }
+      .tile.forbidden::before, .tile.danger::before {
+        position: absolute; top: 2px; right: 5px; font-size: 13px; font-weight: 900; pointer-events: none;
+      }
+      .tile.forbidden::before { content: "✕"; color: var(--bad); }
+      .tile.danger::before { content: "!"; color: var(--warn); }
+      .tile.visited::before { content: "✓"; position: absolute; top: 2px; left: 5px;
+        font-size: 12px; font-weight: 900; color: var(--good); pointer-events: none; }
+      .status-line { min-height: 20px; text-align: center; color: var(--warn); font-size: 13px; margin: 6px 0 0; }
+      .game-footer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+      .game-footer .small-btn { min-height: 2.5rem; }
+      .storage-note { color: var(--muted); font-size: 12.5px; line-height: 1.5; margin: 8px 0 0; }
+      .storage-note.warn { color: var(--warn); font-weight: 700; }
+      .layout.qa-closed { grid-template-columns: minmax(0, 460px); }
+      .mini-legend { display: grid; gap: 7px; margin: 0 0 16px; font-size: 14px; line-height: 1.45; }
+      .mini-legend span.sym { display: inline-grid; place-items: center; width: 30px; height: 30px;
+        border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); margin-right: 8px; vertical-align: middle; }
+      .mini-legend .dash-sym { border: 2px dashed var(--accent); color: var(--accent); font-weight: 900; }
+      .mini-legend .step-sym { color: var(--accent); }
       .tile:disabled { cursor: default; opacity: 1; }
       .board.shake { animation: shake .25s ease; }
       @keyframes shake {
@@ -241,7 +260,7 @@
     </style>
   </head>
   <body>
-    <div class="layout">
+    <div class="layout qa-closed" id="layout">
       <!-- ===================== GAME ===================== -->
       <main class="game-col" aria-label="GridGambit Daily — bản demo v1.6">
         <div class="topbar">
@@ -255,6 +274,7 @@
 
         <div class="date-line"><span id="date-label"></span><span id="tier-label"></span></div>
         <div class="utc-line" id="utc-line"></div>
+        <div class="utc-line" id="seed-line"></div>
         <div id="archive-bar" class="archive-bar hidden">
           <span id="archive-badge"></span>
           <button id="btn-today" class="small-btn" type="button">Về hôm nay</button>
@@ -273,14 +293,15 @@
             <span class="timer-mark" style="left:33.33%"></span>
           </div>
           <div class="timer-scale">
-            <span><b>⭐</b> còn &lt;20s</span><span><b>⭐⭐</b> còn 20–39s</span><span><b>⭐⭐⭐</b> còn ≥40s</span>
+            <span><b>1★</b> tới 60s</span><span><b>2★</b> ≤40s</span><span><b>3★</b> ≤20s</span>
           </div>
         </div>
 
         <div id="board" class="board" role="grid" aria-label="Bàn 5x5"></div>
         <p class="hint">Chạm ô kề để bước • ô cách 2 để nhảy (dash) • phím mũi tên / WASD, giữ Shift để dash.<br />
         Hết đúng <b>Par</b> nước mà chưa tới 💎 là thua ngay — thắng ở nước Par cuối vẫn tính thắng.</p>
-        <div class="legend"><span>🧑‍🚀 Bạn</span><span>💎 Đích</span><span>🧱 Tường</span><span>👾 Địch</span></div>
+        <div class="legend"><span>🧑‍🚀 Bạn</span><span>💎 Đích</span><span>✕🧱 Ô cấm</span><span>!👾 Patroller</span><span>● Bước</span><span>» Dash</span></div>
+        <p class="status-line" id="status-line" aria-live="polite"></p>
         <p class="played-note" id="played-note"></p>
 
         <div class="game-actions">
@@ -294,10 +315,16 @@
           Bản demo này <b>chưa mở bán</b> — luồng Pro chỉ mô phỏng bằng key giả, không gọi thanh toán thật.</p>
           <button id="btn-open-pro" class="primary-btn" type="button">Xem Archive &amp; thử Pro mô phỏng</button>
         </div>
+
+        <footer class="game-footer">
+          <button id="btn-qa-toggle" class="small-btn" type="button" aria-expanded="false" aria-controls="qa-panel">QA …</button>
+          <button id="btn-reset-demo" class="small-btn" type="button">Reset dữ liệu Demo</button>
+        </footer>
+        <p class="storage-note" id="storage-note" role="status"></p>
       </main>
 
       <!-- ===================== REVIEW ===================== -->
-      <aside class="review-col" aria-label="Kiểm chứng và công cụ review">
+      <aside class="review-col hidden" id="qa-panel" aria-label="Kiểm chứng và công cụ review">
         <section class="panel" aria-labelledby="checks-title">
           <h2 id="checks-title">Kiểm chứng tự động — solver &amp; ranh giới luật</h2>
           <p class="panel-sub">Chạy ngay trên các màn demo dùng thật (hôm nay + Archive): solver BFS kiểm Par,
@@ -320,7 +347,7 @@
             <button id="tool-timer-39" class="secondary-btn" type="button">⏱ Đặt đồng hồ đã chạy 39s</button>
             <button id="tool-timer-59" class="secondary-btn" type="button">⏱ Đặt đồng hồ đã chạy 59s (sắp hết giờ)</button>
             <button id="tool-seed-streak" class="secondary-btn" type="button">🔥 Nạp mẫu: thắng hôm qua + hôm kia</button>
-            <button id="tool-reset-demo" class="secondary-btn" type="button">🧹 Xoá dữ liệu demo (kỷ lục + Pro)</button>
+            <button id="tool-reset-demo" class="secondary-btn" type="button">🧹 Reset dữ liệu Demo (chỉ namespace demo)</button>
           </div>
           <p class="level-info" id="level-info" style="margin-top:12px"></p>
         </section>
@@ -336,8 +363,9 @@
               streak 🔥 theo ngày UTC (ân hạn 1 ngày), Archive 7 ngày miễn phí, Pro $2.99 mở Archive từ 02/12/2026.</li>
             <li><b>Pro chỉ mô phỏng:</b> chưa mở bán, không checkout, không gọi Polar/thanh toán thật.
               Key giả hợp lệ / sai / hết 3 lượt kích hoạt nằm trong Archive để thử đủ 3 nhánh.</li>
-            <li><b>Dữ liệu demo lưu trong phiên này</b> (kỷ lục, streak, trạng thái Pro mất khi tải lại trang) —
-              bản sản phẩm lưu ở trình duyệt người chơi như baseline.</li>
+            <li><b>Dữ liệu demo lưu ở localStorage</b> với prefix riêng <b>gridgambit_demo_v16_*</b>
+              (kỷ lục, streak, Pro mô phỏng) — nút “Reset dữ liệu Demo” chỉ xóa đúng namespace này.
+              Nếu trình duyệt chặn/hỏng localStorage, game vẫn chơi được nhưng sẽ báo không lưu được.</li>
             <li>Demo để review tối đa 2 vòng rồi mới trình bản cuối; không merge/deploy production từ bản này.</li>
           </ul>
         </section>
@@ -350,12 +378,17 @@
         <h2>Chơi thế nào?</h2>
         <p class="sub">15 giây là hiểu — không cần biết cờ.</p>
         <ol class="steps">
-          <li><span class="step-emoji">🎯</span> Đưa <b>🧑‍🚀</b> tới <b>💎</b> trong đúng <b>Par</b> nước — hết Par nước mà chưa tới là thua ngay. Thắng ở nước Par cuối vẫn tính thắng.</li>
-          <li><span class="step-emoji">👆</span> Chạm <b>ô kề</b> để bước, <b>ô cách 2</b> để nhảy (dash). Mỗi kiểu tính 1 nước.</li>
-          <li><span class="step-emoji">👾</span> Địch di chuyển sau mỗi nước của bạn — đừng để bị bắt. 🧱 là tường, không đi qua được.</li>
-          <li><span class="step-emoji">⏱️</span> Chỉ có <b>60 giây</b> (đồng hồ chạy từ nước đầu tiên). Hết giờ là thua. Sao theo thời gian: ≤20s ⭐⭐⭐, ≤40s ⭐⭐, còn lại ⭐.</li>
-          <li><span class="step-emoji">🔥</span> Thắng mỗi ngày để giữ chuỗi thắng — chuỗi tính theo <b>ngày UTC</b>, mỗi ngày một màn cho mọi người chơi.</li>
+          <li><span class="step-emoji">🎯</span> <b>Mục tiêu:</b> đưa <b>🧑‍🚀</b> tới <b>💎 đích</b> trong đúng <b>Par</b> nước — hết Par mà chưa tới là thua ngay; thắng ở nước Par cuối vẫn tính thắng.</li>
+          <li><span class="step-emoji">👆</span> Ô có dấu <b>●</b> là bước tới ô kề, ô viền đứt nét <b>»</b> là nhảy (dash) cách 2 ô. Mỗi kiểu tính 1 nước; <b>chạm sai không trừ nước</b>.</li>
+          <li><span class="step-emoji">⏱️</span> <b>60 giây</b> từ nước đầu tiên: ≤20s <b>3★</b>, ≤40s <b>2★</b>, tới 60s <b>1★</b>; hết 60s là thua.</li>
+          <li><span class="step-emoji">🔥</span> Streak tính theo <b>ngày UTC</b> của màn đang chơi (dayKey khóa lúc bắt đầu ván).</li>
         </ol>
+        <div class="mini-legend" aria-label="Chú thích ký hiệu">
+          <div><span class="sym">🧑‍🚀</span>Bạn &nbsp; <span class="sym">💎</span>Đích</div>
+          <div><span class="sym step-sym">●</span>Step — ô kề đi được &nbsp; <span class="sym dash-sym">»</span>Dash — nhảy cách 2 ô</div>
+          <div><span class="sym">✕🧱</span>Ô cấm / tường — không vào, không nhảy qua</div>
+          <div><span class="sym">!👾</span>Patroller — địch đuổi theo sau mỗi nước, bị chạm là thua</div>
+        </div>
         <button id="btn-play" class="primary-btn" type="button">Chơi ngay</button>
       </div>
     </div>
@@ -368,15 +401,17 @@
 
         <div id="pro-card" class="pro-card">
           <div id="pro-locked">
-            <p class="pro-title">🔒 Mở khóa toàn bộ Archive — Pro $2.99</p>
+            <p class="pro-title">🔒 Mở khóa toàn bộ Archive — Pro $2.99 [Demo mô phỏng — chưa mở bán]</p>
             <p class="pro-sub">Chơi lại bất kỳ ngày nào từ 02/12/2026 — $2.99, trả một lần, dùng mãi mãi.
-              <b>Bản demo chưa mở bán</b>: nút mua không gọi thanh toán thật; hãy thử luồng mở khóa bằng key giả bên dưới.</p>
+              <b>[Demo mô phỏng — chưa mở bán]</b>: nút mua không gọi thanh toán thật; hãy thử luồng mở khóa bằng key giả bên dưới.
+              Đóng/hủy modal này không mất ván đang chơi (đồng hồ tạm dừng khi modal mở).
+              Key sai hoặc hết 3 lượt sẽ giữ nguyên Archive miễn phí 7 ngày.</p>
             <button id="btn-buy-pro" class="primary-btn" type="button">Mua Pro $2.99</button>
             <button id="btn-enter-pro-code" class="secondary-btn" type="button">Đã mua? Nhập License Key</button>
           </div>
           <div id="pro-unlocked" class="hidden">
-            <p class="pro-title">✅ Đã mở Pro (mô phỏng)</p>
-            <p class="pro-sub">Toàn bộ Archive từ 02/12/2026 đã mở khóa trong phiên demo này.
+            <p class="pro-title">✅ Đã mở Pro [Demo mô phỏng — chưa mở bán]</p>
+            <p class="pro-sub">Toàn bộ Archive từ 02/12/2026 đã mở khóa trong bản demo này.
               Đây là key giả — chưa có giao dịch thật nào xảy ra.</p>
             <button id="btn-deactivate-pro" class="secondary-btn" type="button">Hủy kích hoạt trên thiết bị này</button>
             <div id="pro-deactivate-row" class="hidden">
@@ -681,7 +716,16 @@
         if (next.moves === existing.moves && next.seconds < existing.seconds) return next;
         return null;
       }
-      return next;
+      return null; // both lost: keep the first record, replaying a loss never overwrites
+    }
+    /* One unified end condition: at/after 60s the timeout wins over any
+       move dispatched at that moment, so a game can never both win and lose. */
+    function resolveEnd(o) {
+      if (o.elapsed >= TIME_LIMIT_S) return 'timeout';
+      if (o.caught) return 'caught';
+      if (o.reached) return 'won';
+      if (shouldLoseOnMoves(o.movesUsed, o.par, o.reached)) return 'moves';
+      return null;
     }
     function directionForKey(key) {
       var k = key.length === 1 ? key.toLowerCase() : key;
@@ -720,7 +764,26 @@
       return 'invalid';
     }
 
-    /* ================= UI state (demo: in-memory only) ================= */
+    /* ================= demo persistence (localStorage, own namespace) ================= */
+    var STORAGE_PREFIX = 'gridgambit_demo_v16_';
+    var storageOk = true, storageError = '';
+    function storageGet(key) {
+      try { return window.localStorage.getItem(STORAGE_PREFIX + key); }
+      catch (e) { storageOk = false; storageError = 'localStorage bị chặn'; return null; }
+    }
+    function storageSet(key, value) {
+      try { window.localStorage.setItem(STORAGE_PREFIX + key, value); return true; }
+      catch (e) { storageOk = false; storageError = 'localStorage bị chặn/đầy'; return false; }
+    }
+    function probeStorage() {
+      try {
+        window.localStorage.setItem(STORAGE_PREFIX + '__probe', '1');
+        window.localStorage.removeItem(STORAGE_PREFIX + '__probe');
+        return true;
+      } catch (e) { storageOk = false; storageError = 'localStorage bị chặn'; return false; }
+    }
+
+    /* ================= UI state ================= */
     var HERO = '🧑‍🚀', CRYSTAL = '💎', SENTRY = '🧱', PATROLLER = '👾';
     function $(id) { return document.getElementById(id); }
     var boardEl = $('board'), timerEl = $('timer'), timerFillEl = $('timer-fill');
@@ -731,13 +794,18 @@
     var overlayTutorial = $('overlay-tutorial'), overlayArchive = $('overlay-archive'), overlayEnd = $('overlay-end');
     var endTitleEl = $('end-title'), endStatsEl = $('end-stats'), endStarsEl = $('end-stars'), endStreakEl = $('end-streak');
     var shareCardEl = $('share-card'), btnShare = $('btn-share');
+    var statusLineEl = $('status-line'), seedLineEl = $('seed-line'), storageNoteEl = $('storage-note');
 
     var level = null, dayKey = '', par = 3, pickIndex = 0, pickTier = 3;
+    var lockedDayKey = '';        // dayKey frozen when the current game starts
     var state = null, path = [], movesUsed = 0, status = 'playing';
-    var timerStartedAt = null, timerHandle = null, loseReason = '', ending = false, busy = false;
+    var timerStartedAt = null, timerHandle = null, timerPausedElapsedMs = null;
+    var loseReason = '', ending = false, busy = false, recordedThisGame = false;
+    var lastMoveAtMs = 0, applyingKey = false;
     var toastTimer = null;
-    var results = new Map();      // dayKey -> SavedResult (session only in demo)
-    var proUnlocked = false;      // simulated Pro state (session only)
+    var results = new Map();      // dayKey -> SavedResult (persisted, demo namespace)
+    var proUnlocked = false;      // simulated Pro state (persisted, demo namespace)
+    var seenTutorial = false;
 
     function showToast(msg) {
       if (toastTimer !== null) window.clearTimeout(toastTimer);
@@ -748,30 +816,113 @@
         toastTimer = null;
       }, 3200);
     }
+    function renderStorageNote() {
+      if (!storageNoteEl) return;
+      if (!storageOk) {
+        storageNoteEl.textContent = '⚠ Không lưu được dữ liệu demo (' + (storageError || 'localStorage không khả dụng')
+          + ') — vẫn chơi bình thường, kỷ lục/streak/Pro sẽ mất khi tải lại trang.';
+        storageNoteEl.classList.add('warn');
+      } else {
+        storageNoteEl.textContent = 'Dữ liệu demo lưu tại trình duyệt này (prefix ' + STORAGE_PREFIX + '*).';
+        storageNoteEl.classList.remove('warn');
+      }
+    }
+    function savePersisted() {
+      var obj = {};
+      results.forEach(function (v, k) { obj[k] = v; });
+      var ok1 = storageSet('results', JSON.stringify(obj));
+      var ok2 = storageSet('pro', proUnlocked ? '1' : '0');
+      var ok3 = storageSet('seen_tutorial', seenTutorial ? '1' : '0');
+      if (ok1 && ok2 && ok3 && storageOk) { /* all good */ }
+      renderStorageNote();
+      return ok1 && ok2 && ok3;
+    }
+    function loadPersisted() {
+      probeStorage();
+      var raw = storageGet('results');
+      if (raw) {
+        try {
+          var obj = JSON.parse(raw);
+          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('bad shape');
+          Object.keys(obj).forEach(function (k) {
+            var v = obj[k];
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v.won !== 'boolean') return;
+            results.set(k, { won: v.won, moves: +v.moves || 0, seconds: +v.seconds || 0,
+              stars: +v.stars || undefined, reason: typeof v.reason === 'string' ? v.reason : undefined });
+          });
+        } catch (e) {
+          results.clear();
+          storageOk = false; storageError = 'dữ liệu demo đã lưu bị hỏng, đã bỏ qua';
+        }
+      }
+      proUnlocked = storageGet('pro') === '1';
+      seenTutorial = storageGet('seen_tutorial') === '1';
+      renderStorageNote();
+    }
+    function resetDemoData() {
+      // One tap, only the demo namespace — never localStorage.clear().
+      try {
+        var doomed = [];
+        for (var i = 0; i < window.localStorage.length; i++) {
+          var k = window.localStorage.key(i);
+          if (k && k.indexOf(STORAGE_PREFIX) === 0) doomed.push(k);
+        }
+        doomed.forEach(function (k) { window.localStorage.removeItem(k); });
+        storageOk = true; storageError = '';
+      } catch (e) { storageOk = false; storageError = 'localStorage bị chặn'; }
+      results.clear();
+      proUnlocked = false;
+      seenTutorial = false;
+      var input = $('pro-code-input'); if (input) input.value = '';
+      renderProCard();
+      refreshPlayedNote();
+      updateStreakBadge();
+      renderStorageNote();
+      showToast(storageOk
+        ? 'Đã Reset dữ liệu Demo — chỉ xóa namespace ' + STORAGE_PREFIX + '* (kỷ lục, streak, Pro mô phỏng). Ván đang chơi giữ nguyên.'
+        : '⚠ Không xóa/lưu được dữ liệu demo (localStorage bị chặn) — đã xóa bản trong phiên này.');
+    }
     function loadResult(key) { return results.has(key) ? results.get(key) : null; }
     function recordResult(key, r) {
       var merged = mergeResult(loadResult(key), r);
-      if (merged) results.set(key, merged);
+      if (merged) { results.set(key, merged); savePersisted(); }
       refreshPlayedNote();
-      updateStreakBadge();
+      updateStreakBadge(key);
+      return !!merged;
     }
-    function currentStreak() {
+    function recordResultOnce(key, r) {
+      if (recordedThisGame) return false; // one result per game, never twice
+      recordedThisGame = true;
+      return recordResult(key, r);
+    }
+    function streakAnchorDate(anchorKey) {
+      var todayKey = utcDayKey(new Date());
+      var yesterdayKey = utcDayKey(pastUtcDays(new Date(), 2)[1]);
+      // A game locked to yesterday that ends after 00:00 UTC still counts
+      // toward yesterday's streak; older Archive days anchor to today.
+      if (anchorKey && (anchorKey === todayKey || anchorKey === yesterdayKey)) {
+        return new Date(anchorKey + 'T12:00:00Z');
+      }
+      return new Date();
+    }
+    function currentStreak(anchorKey) {
       return computeStreak(function (k) {
         var r = loadResult(k);
         return !!r && r.won;
-      }, new Date());
+      }, streakAnchorDate(anchorKey));
     }
-    function updateStreakBadge() {
-      var n = currentStreak();
+    function updateStreakBadge(anchorKey) {
+      var n = currentStreak(anchorKey);
       streakBadgeEl.textContent = '🔥 ' + n;
       streakBadgeEl.classList.toggle('hidden', n === 0);
       streakBadgeEl.title = 'Chuỗi thắng: ' + n + ' ngày (UTC)';
     }
     function refreshPlayedNote() {
-      if (!dayKey) return;
-      var isToday = dayKey === utcDayKey(new Date());
-      var saved = loadResult(dayKey);
-      var when = isToday ? 'hôm nay' : 'ngày ' + dayKey.split('-').reverse().join('/');
+      var key = lockedDayKey || dayKey;
+      if (!key) return;
+      var isToday = key === utcDayKey(new Date());
+      var saved = loadResult(key);
+      var when = isToday ? 'hôm nay (' + key + ' UTC)' : 'ngày ' + key + ' (UTC)';
       playedNoteEl.textContent = saved
         ? (saved.won
           ? 'Đã chơi ' + when + ': thắng ' + saved.moves + ' nước ⭐' + (saved.stars || '') + ' — chơi lại thoải mái.'
@@ -806,6 +957,8 @@
           tile.className = 'tile' + ((x + y) % 2 === 1 ? ' alt' : '') + (visited.has(key) ? ' visited' : '');
           var mv = reach.get(key);
           if (mv) tile.classList.add(mv.kind === 'step' ? 'can-step' : 'can-dash');
+          if (level.sentries.some(function (s) { return eq(s, [x, y]); })) tile.classList.add('forbidden');
+          if (state.pats.some(function (p) { return eq(p, [x, y]); })) tile.classList.add('danger');
           var emoji = '';
           if (eq(state.hero, [x, y])) emoji = HERO;
           else if (eq(level.crystal, [x, y])) emoji = CRYSTAL;
@@ -831,30 +984,50 @@
         : '';
     }
 
-    function remainingSeconds() {
-      if (timerStartedAt === null) return TIME_LIMIT_S;
-      return Math.max(0, TIME_LIMIT_S - (performance.now() - timerStartedAt) / 1000);
+    function nowMs() {
+      return (window.performance && performance.now) ? performance.now() : Date.now();
     }
-    function elapsedSeconds() { return TIME_LIMIT_S - Math.ceil(remainingSeconds()); }
+    function elapsedMs() {
+      if (timerPausedElapsedMs !== null) return timerPausedElapsedMs;
+      if (timerStartedAt === null) return 0;
+      return Math.max(0, nowMs() - timerStartedAt); // real elapsed time, not interval accumulation
+    }
+    function elapsedRealSeconds() { return elapsedMs() / 1000; }
+    function remainingSeconds() {
+      return Math.max(0, TIME_LIMIT_S - elapsedRealSeconds());
+    }
+    function elapsedSeconds() { return Math.min(TIME_LIMIT_S, Math.floor(elapsedRealSeconds())); }
     function isTimeout(remain) { return remain <= 0; }
     function tickTimer() {
       var remain = remainingSeconds();
       timerEl.textContent = String(Math.ceil(remain));
       timerFillEl.style.width = (remain / TIME_LIMIT_S * 100) + '%';
       timerFillEl.classList.toggle('low', remain <= 10);
-      if (isTimeout(remain)) {
-        stopTimer();
-        if (!ending) lose('timeout');
+      if (resolveEnd({ elapsed: elapsedRealSeconds(), caught: false, reached: false,
+          movesUsed: movesUsed, par: par }) === 'timeout' && timerStartedAt !== null) {
+        finishGame('timeout');
       }
     }
     function startTimer() {
-      if (timerStartedAt !== null) return;
-      timerStartedAt = performance.now();
+      if (timerStartedAt !== null || timerPausedElapsedMs !== null) return;
+      timerStartedAt = nowMs();
       timerHandle = window.setInterval(tickTimer, 200);
       tickTimer();
     }
     function stopTimer() {
       if (timerHandle !== null) { window.clearInterval(timerHandle); timerHandle = null; }
+    }
+    function pauseTimer() {
+      if (timerStartedAt === null || timerPausedElapsedMs !== null || status !== 'playing') return;
+      timerPausedElapsedMs = elapsedMs();
+      stopTimer();
+    }
+    function resumeTimer() {
+      if (timerPausedElapsedMs === null || status !== 'playing' || ending) return;
+      timerStartedAt = nowMs() - timerPausedElapsedMs;
+      timerPausedElapsedMs = null;
+      timerHandle = window.setInterval(tickTimer, 200);
+      tickTimer();
     }
 
     function buildShareText(moves, seconds) {
@@ -864,12 +1037,14 @@
       grid[path[0][1]][path[0][0]] = '🟩';
       grid[level.crystal[1]][level.crystal[0]] = CRYSTAL;
       var lines = grid.map(function (row) { return row.join(''); }).join('\n');
-      return 'GridGambit Daily ' + dayKey + '\n' + lines + '\n' + moves + '/' + par + ' nước • ⏱️ ' + seconds + 's';
+      return 'GridGambit Daily ' + (lockedDayKey || dayKey) + ' (UTC)\n' + lines + '\n' + moves + '/' + par + ' nước • ⏱️ ' + seconds + 's';
     }
     function showEnd(won, seconds) {
       stopTimer();
       var stars = starsForSeconds(seconds);
       endTitleEl.textContent = won ? '🎉 Thắng!' : '😢 Thua rồi';
+      $('btn-replay').textContent = (!won && loseReason === 'moves') ? '🔁 Chơi lại ngay' : '🔁 Chơi lại';
+      $('btn-replay').className = (!won && loseReason === 'moves') ? 'primary-btn' : 'secondary-btn';
       endStatsEl.textContent = won
         ? 'Thắng với ' + movesUsed + '/' + par + ' nước • ⏱️ ' + seconds + 's • ' + '⭐'.repeat(stars)
           + ' (sao theo thời gian: ≤20s ⭐⭐⭐, ≤40s ⭐⭐)'
@@ -879,7 +1054,7 @@
       endStarsEl.textContent = won ? '⭐'.repeat(stars) + '☆'.repeat(3 - stars) : '';
       endStarsEl.classList.toggle('hidden', !won);
       if (won) {
-        var n = currentStreak();
+        var n = currentStreak(lockedDayKey);
         endStreakEl.textContent = '🔥 Chuỗi thắng: ' + n + ' ngày';
         endStreakEl.classList.remove('hidden');
         var text = buildShareText(movesUsed, seconds);
@@ -911,46 +1086,62 @@
       overlayEnd.classList.remove('hidden');
       $('btn-replay').focus({ preventScroll: true });
     }
-    function win() {
-      status = 'won';
+    function finishGame(outcome) {
+      if (status !== 'playing' || ending) return false; // single end, never win+lose
+      ending = true;
+      var won = outcome === 'won';
+      status = won ? 'won' : 'lost';
+      loseReason = won ? '' : outcome;
       var seconds = elapsedSeconds();
-      recordResult(dayKey, { won: true, moves: movesUsed, seconds: seconds, stars: starsForSeconds(seconds) });
+      var stars = starsForSeconds(elapsedRealSeconds());
+      recordResultOnce(lockedDayKey || dayKey, won
+        ? { won: true, moves: movesUsed, seconds: seconds, stars: stars }
+        : { won: false, moves: movesUsed, seconds: seconds, reason: outcome });
       render();
-      showEnd(true, seconds);
+      showEnd(won, seconds);
+      return true;
     }
-    function lose(reason) {
-      if (status !== 'playing') return;
-      status = 'lost';
-      loseReason = reason;
-      var seconds = elapsedSeconds();
-      recordResult(dayKey, { won: false, moves: movesUsed, seconds: seconds, reason: reason });
-      render();
-      showEnd(false, seconds);
-    }
+    function win() { return finishGame('won'); }
+    function lose(reason) { return finishGame(reason); }
     function shakeBoard() {
       boardEl.classList.remove('shake');
       void boardEl.offsetWidth;
       boardEl.classList.add('shake');
     }
+    var MOVE_LOCK_MS = 220;
     function doMove(move) {
       if (status !== 'playing' || ending) return;
+      if (!overlayTutorial.classList.contains('hidden')
+        || !overlayArchive.classList.contains('hidden')
+        || !overlayEnd.classList.contains('hidden')) return;
+      var now = nowMs();
+      if (now - lastMoveAtMs < MOVE_LOCK_MS) return; // double-tap / double-dispatch guard
+      if (timerStartedAt !== null && elapsedRealSeconds() >= TIME_LIMIT_S) {
+        finishGame('timeout'); return;
+      }
       var t = transition(level, state, move);
-      if (!t) { shakeBoard(); return; }
+      if (!t) {
+        shakeBoard();
+        statusLineEl.textContent = '✕ Ô đó không đi được — không trừ nước. Còn ' + (par - movesUsed) + ' nước.';
+        return;
+      }
+      lastMoveAtMs = now;
+      statusLineEl.textContent = '';
       startTimer();
       state = t.state;
       movesUsed++;
       path.push([state.hero[0], state.hero[1]]);
       render();
-      /* Baseline priority order: caught -> crystal -> hard-Par cap.
+      /* Unified end: timeout(60s) -> caught -> crystal -> hard-Par cap.
          Winning on the final Par move still counts as a win. */
-      if (t.caught) {
-        ending = true;
-        window.setTimeout(function () { lose('caught'); }, 400);
+      var outcome = resolveEnd({ elapsed: elapsedRealSeconds(), caught: t.caught,
+        reached: eq(state.hero, level.crystal), movesUsed: movesUsed, par: par });
+      if (outcome === 'caught') {
+        ending = true; // block input + timer during the caught animation
+        window.setTimeout(function () { ending = false; finishGame('caught'); }, 400);
         return;
       }
-      var reached = eq(state.hero, level.crystal);
-      if (reached) win();
-      else if (shouldLoseOnMoves(movesUsed, par, reached)) lose('moves');
+      if (outcome) finishGame(outcome);
     }
     function resetGame() {
       state = { hero: [level.hero[0], level.hero[1]],
@@ -961,7 +1152,12 @@
       loseReason = '';
       ending = false;
       busy = false;
+      recordedThisGame = false;
+      lastMoveAtMs = 0;
+      lockedDayKey = dayKey; // frozen for this game, even across 00:00 UTC
       timerStartedAt = null;
+      timerPausedElapsedMs = null;
+      statusLineEl.textContent = '';
       stopTimer();
       timerEl.textContent = String(TIME_LIMIT_S);
       timerFillEl.style.width = '100%';
@@ -987,7 +1183,10 @@
               if (status !== 'playing' || ending || busy) return;
               var mv = reachable().get(cx + ',' + cy);
               if (mv) doMove(mv);
-              else shakeBoard();
+              else {
+                shakeBoard();
+                statusLineEl.textContent = '✕ Ô đó không đi được — không trừ nước. Còn ' + (par - movesUsed) + ' nước.';
+              }
             });
             boardEl.appendChild(tile);
           })(x, y);
@@ -997,7 +1196,7 @@
     function updateLevelInfo() {
       var sol = solve(level);
       $('level-info').innerHTML =
-        'Màn đang chơi: <b>' + dayKey + '</b> (UTC) • tier <b>Par ' + pickTier + '</b> • vị trí trong pool <b>#'
+        'Màn đang chơi: <b>' + (lockedDayKey || dayKey) + '</b> (UTC) • seed <b>gridgambit-v1</b> • tier <b>Par ' + pickTier + '</b> • vị trí trong pool <b>#'
         + (pickIndex + 1) + '/350</b><br />Solver: nghiệm tối ưu <b>' + sol.optimalMoves + ' nước</b> • '
         + sol.optimalPathCount + ' nhánh tối ưu • decoy ' + sol.decoyRatio.toFixed(2)
         + ' • 🧱 ' + level.sentries.length + ' • 👾 ' + level.patrollers.length;
@@ -1010,12 +1209,13 @@
       pickIndex = pick.index;
       pickTier = pick.tier;
       var isToday = dayKey === utcDayKey(new Date());
-      dateLabelEl.textContent = vietnameseWeekday(date) + ', ' + dayKey.split('-').reverse().join('/') + ' (UTC)';
+      dateLabelEl.textContent = 'Ngày đang chơi (UTC): ' + vietnameseWeekday(date) + ', ' + dayKey;
       tierLabelEl.textContent = 'Par ' + par + ' nước • ' + (pick.tier === 3 ? 'Dễ' : pick.tier === 4 ? 'Vừa' : 'Khó');
+      seedLineEl.textContent = 'seed gridgambit-v1 • dayKey ' + dayKey + ' • pool #' + (pickIndex + 1) + '/350 (tái lập: cùng dayKey UTC = cùng màn)';
       if (isToday) {
         archiveBarEl.classList.add('hidden');
       } else {
-        archiveBadgeEl.textContent = 'Archive • ' + dayKey;
+        archiveBadgeEl.textContent = 'Archive • ngày đang chơi ' + dayKey + ' (UTC)';
         archiveBarEl.classList.remove('hidden');
       }
       overlayArchive.classList.add('hidden');
@@ -1042,15 +1242,16 @@
       $('pro-unlocked').classList.toggle('hidden', !proUnlocked);
       if (proUnlocked) {
         $('pro-code-row').classList.add('hidden');
-        $('pro-banner-text').innerHTML = '<b>✅ Pro đã mở (mô phỏng).</b> Toàn bộ Archive từ 02/12/2026 đã mở trong phiên demo này. Chưa có giao dịch thật nào xảy ra.';
+        $('pro-banner-text').innerHTML = '<b>✅ Pro đã mở [Demo mô phỏng — chưa mở bán].</b> Toàn bộ Archive từ 02/12/2026 đã mở trong bản demo này. Chưa có giao dịch thật nào xảy ra.';
         $('btn-open-pro').textContent = 'Xem toàn bộ Archive';
       } else {
         $('pro-deactivate-row').classList.add('hidden');
-        $('pro-banner-text').innerHTML = '<b>Archive 7 ngày gần nhất chơi miễn phí.</b> Gói <b>Pro $2.99</b> (trả một lần) mở toàn bộ Archive từ 02/12/2026. Bản demo này <b>chưa mở bán</b> — luồng Pro chỉ mô phỏng bằng key giả, không gọi thanh toán thật.';
+        $('pro-banner-text').innerHTML = '<b>Archive 7 ngày gần nhất chơi miễn phí.</b> Gói <b>Pro $2.99 [Demo mô phỏng — chưa mở bán]</b> (trả một lần) mở toàn bộ Archive từ 02/12/2026. — luồng Pro chỉ mô phỏng bằng key giả, không gọi thanh toán thật.';
         $('btn-open-pro').textContent = 'Xem Archive & thử Pro mô phỏng';
       }
     }
     function openArchive() {
+      pauseTimer(); // closing the modal must not lose the game in progress
       var list = $('archive-list');
       list.innerHTML = '';
       var today = new Date();
@@ -1074,14 +1275,15 @@
         var dd = String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0');
         var left = document.createElement('span');
         var isToday = key === todayKey;
-        left.textContent = isToday ? '📍 Hôm nay (' + dd + ')' : vietnameseWeekday(d) + ' (' + dd + ')';
+        left.textContent = (isToday ? '📍 Hôm nay ' : vietnameseWeekday(d) + ' ') + key + ' (UTC)';
         if (isToday) left.classList.add('today');
         var right = document.createElement('span');
         right.className = 'status';
         var saved = loadResult(key);
         right.textContent = saved
-          ? (saved.won ? '✅ Đã giải • ' + saved.moves + '/' + parDay : 'Chưa qua • Par ' + parDay)
-          : 'Miễn phí • Par ' + parDay;
+          ? (saved.won ? '✅ Đã giải • ' + saved.moves + '/' + parDay + (saved.stars ? ' • ' + saved.stars + '★' : '') : 'Chưa qua • Par ' + parDay)
+          : (proUnlocked || archiveDays(today, false).some(function (x) { return utcDayKey(x) === key; })
+              ? 'Miễn phí • Par ' + parDay : '🔒 Pro • Par ' + parDay);
         li.appendChild(left);
         li.appendChild(right);
         li.addEventListener('click', function () { loadDay(d); });
@@ -1097,24 +1299,31 @@
       $('btn-archive-close').focus({ preventScroll: true });
     }
     function applyDemoKey() {
+      if (applyingKey) return; // double-dispatch guard
       var input = $('pro-code-input');
       var btn = $('btn-apply-pro-code');
       var kind = classifyDemoKey(input.value);
-      if (kind === 'empty') { showToast('Nhập License Key trước đã nhé.'); input.focus(); return; }
-      if (proUnlocked) { showToast('Pro đã mở rồi nhé.'); return; }
+      if (kind === 'empty') { showToast('Nhập License Key trước đã nhé. Archive vẫn miễn phí 7 ngày.'); input.focus(); return; }
+      if (proUnlocked) { showToast('Pro đã mở rồi nhé. [Demo mô phỏng — chưa mở bán]'); return; }
+      applyingKey = true;
       btn.disabled = true;
       btn.textContent = 'Đang kiểm tra key (mô phỏng)…';
       window.setTimeout(function () {
+        applyingKey = false;
         btn.disabled = false;
         btn.textContent = 'Mở khóa';
         if (kind === 'valid') {
           proUnlocked = true;
-          showToast('Đã mở khóa Pro! Chúc bạn chơi vui. (Key giả — chưa mở bán, không có giao dịch thật.)');
+          savePersisted();
+          showToast('Đã mở khóa Pro! [Demo mô phỏng — chưa mở bán, không có giao dịch thật.]');
           openArchive(); // re-render: full Archive list + unlocked card
-        } else if (kind === 'limit') {
-          showToast('Key này đã dùng hết 3 lượt kích hoạt — hủy kích hoạt thiết bị cũ trong Polar Customer Portal rồi thử lại.');
         } else {
-          showToast('Key không đúng — kiểm tra lại nhé.');
+          proUnlocked = false; // fail-closed: both error branches keep 7 free days
+          openArchive(); // re-render proves Archive is still the 7-day free list
+          showToast(kind === 'limit'
+            ? 'Key này đã hết 3 lượt kích hoạt — Archive vẫn miễn phí 7 ngày. [Demo mô phỏng — chưa mở bán]'
+            : 'Key không đúng (sai mã) — Archive vẫn miễn phí 7 ngày. [Demo mô phỏng — chưa mở bán]');
+          $('pro-code-input').focus({ preventScroll: true });
         }
       }, 500);
     }
@@ -1243,7 +1452,24 @@
           && classifyDemoKey('GG-DEMO-WRONG-2026') === 'invalid'
           && classifyDemoKey('   ') === 'empty');
 
+      add('Kết thúc thống nhất tại 60s: timeout thắng cả chạm đích/bị bắt, 59,9s tới đích vẫn thắng',
+        resolveEnd({ elapsed: 60, caught: false, reached: true, movesUsed: 3, par: 3 }) === 'timeout'
+          && resolveEnd({ elapsed: 60, caught: true, reached: false, movesUsed: 3, par: 3 }) === 'timeout'
+          && resolveEnd({ elapsed: 59.9, caught: false, reached: true, movesUsed: 3, par: 3 }) === 'won'
+          && resolveEnd({ elapsed: 10, caught: false, reached: false, movesUsed: 3, par: 3 }) === 'moves');
+      add('Kỷ lục: thua chơi lại không ghi đè kỷ lục thua trước; thắng chậm hơn không ghi đè',
+        mergeResult({ won: false, moves: 3, seconds: 10, reason: 'moves' },
+          { won: false, moves: 3, seconds: 5, reason: 'caught' }) === null
+          && mergeResult({ won: true, moves: 3, seconds: 12, stars: 3 },
+            { won: true, moves: 3, seconds: 30, stars: 2 }) === null);
+      add('Lưu demo: prefix riêng gridgambit_demo_v16_* (reset chỉ xóa namespace này)',
+        STORAGE_PREFIX === 'gridgambit_demo_v16_');
+      add('Sao theo thời gian thực: 20,0s→3★, 20,1s→2★, 40,1s→1★',
+        starsForSeconds(20) === 3 && starsForSeconds(20.1) === 2 && starsForSeconds(40.1) === 1);
+
       var passed = checks.filter(function (c) { return c.pass; }).length;
+      var qaBtn = $('btn-qa-toggle');
+      if (qaBtn) qaBtn.textContent = 'QA ' + passed + '/' + checks.length;
       var summary = $('check-summary');
       summary.innerHTML = passed === checks.length
         ? '<span class="ok">✓ ' + passed + '/' + checks.length + ' kiểm chứng đạt</span>'
@@ -1289,8 +1515,10 @@
     }
     function setTimerElapsed(seconds) {
       if (status !== 'playing') { showToast('Ván đã kết thúc — bấm Chơi lại rồi đặt đồng hồ nhé.'); return; }
+      timerPausedElapsedMs = null;
       if (timerStartedAt === null) startTimer();
-      timerStartedAt = performance.now() - seconds * 1000;
+      timerStartedAt = nowMs() - seconds * 1000;
+      if (timerHandle === null) timerHandle = window.setInterval(tickTimer, 200);
       tickTimer();
       showToast('Đồng hồ demo: đã chạy ' + seconds + 's (còn ' + Math.ceil(remainingSeconds()) + 's). '
         + (seconds <= 20 ? 'Thắng ngay lúc này được ⭐⭐⭐.' : seconds <= 40 ? 'Thắng ngay lúc này được ⭐⭐.' : 'Sắp hết giờ — hết 60s là thua timeout.'));
@@ -1298,24 +1526,44 @@
 
     /* ================= wiring ================= */
     function closeOverlays() {
+      var wasModal = !overlayTutorial.classList.contains('hidden')
+        || !overlayArchive.classList.contains('hidden');
       overlayTutorial.classList.add('hidden');
       overlayArchive.classList.add('hidden');
       overlayEnd.classList.add('hidden');
+      if (wasModal) resumeTimer();
+    }
+    function closeArchive() {
+      overlayArchive.classList.add('hidden');
+      resumeTimer(); // game + remaining time exactly as before the modal
     }
     function init() {
+      loadPersisted();
       buildBoard();
       loadDay(new Date());
+      if (!seenTutorial) { pauseTimer(); overlayTutorial.classList.remove('hidden'); }
       updateUtcLine();
       window.setInterval(updateUtcLine, 1000);
       renderProCard();
       runChecks();
 
-      $('btn-help').addEventListener('click', function () { overlayTutorial.classList.remove('hidden'); });
-      $('btn-play').addEventListener('click', function () { overlayTutorial.classList.add('hidden'); });
+      $('btn-help').addEventListener('click', function () { pauseTimer(); overlayTutorial.classList.remove('hidden'); });
+      $('btn-play').addEventListener('click', function () {
+        overlayTutorial.classList.add('hidden');
+        seenTutorial = true; savePersisted();
+        resumeTimer();
+      });
+      $('btn-qa-toggle').addEventListener('click', function () {
+        var panel = $('qa-panel');
+        var open = panel.classList.toggle('hidden') === false;
+        $('layout').classList.toggle('qa-closed', !open);
+        this.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      $('btn-reset-demo').addEventListener('click', resetDemoData);
       $('btn-archive').addEventListener('click', openArchive);
       $('btn-open-archive-2').addEventListener('click', openArchive);
       $('btn-open-pro').addEventListener('click', openArchive);
-      $('btn-archive-close').addEventListener('click', function () { overlayArchive.classList.add('hidden'); });
+      $('btn-archive-close').addEventListener('click', closeArchive);
       $('btn-today').addEventListener('click', function () { loadDay(new Date()); });
       $('btn-replay').addEventListener('click', resetGame);
       $('btn-replay-main').addEventListener('click', function () { resetGame(); showToast('Đã chơi lại màn ' + dayKey + ' — Par ' + par + ' nước, 60 giây.'); });
@@ -1323,7 +1571,7 @@
       $('btn-end-archive').addEventListener('click', function () { overlayEnd.classList.add('hidden'); openArchive(); });
 
       $('btn-buy-pro').addEventListener('click', function () {
-        showToast('Pro chưa mở bán — quay lại sau nhé. (Demo: không gọi thanh toán thật; thử key giả bên dưới.)');
+        showToast('[Demo mô phỏng — chưa mở bán] Không gọi thanh toán thật; thử key giả bên dưới.');
       });
       $('btn-enter-pro-code').addEventListener('click', function () {
         var row = $('pro-code-row');
@@ -1354,6 +1602,7 @@
       });
       $('btn-deactivate-confirm').addEventListener('click', function () {
         proUnlocked = false;
+        savePersisted();
         $('pro-code-input').value = '';
         showToast('Đã hủy kích hoạt trên thiết bị này — key vẫn dùng được ở máy khác. (Mô phỏng)');
         openArchive(); // re-render: back to 7 free days + locked card
@@ -1380,23 +1629,19 @@
           var p = pickDailyLevel(d);
           results.set(p.dayKey, { won: true, moves: p.level.optimalMoves, seconds: 18, stars: 3 });
         });
+        savePersisted();
         updateStreakBadge();
         refreshPlayedNote();
         showToast('Đã nạp mẫu thắng hôm qua + hôm kia — streak 🔥 ' + currentStreak()
           + ' (ân hạn hôm nay). Thắng hôm nay để nối thành ' + (currentStreak() + (loadResult(utcDayKey(new Date())) && loadResult(utcDayKey(new Date())).won ? 0 : 1)) + '.');
       });
-      $('tool-reset-demo').addEventListener('click', function () {
-        results.clear();
-        proUnlocked = false;
-        $('pro-code-input').value = '';
-        renderProCard();
-        loadDay(new Date());
-        showToast('Đã xoá dữ liệu demo — kỷ lục, streak và Pro về trạng thái đầu.');
-      });
+      $('tool-reset-demo').addEventListener('click', resetDemoData);
 
       [overlayTutorial, overlayArchive, overlayEnd].forEach(function (overlay) {
         overlay.addEventListener('click', function (e) {
-          if (e.target === overlay) overlay.classList.add('hidden');
+          if (e.target !== overlay) return;
+          overlay.classList.add('hidden');
+          if (overlay !== overlayEnd) resumeTimer();
         });
       });
       document.addEventListener('keydown', function (e) {
